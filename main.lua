@@ -2,6 +2,7 @@ local W, H = 800, 480
 local PADDLE_W, PADDLE_H, PADDLE_SPEED = 12, 80, 300
 local p1, p2, ball
 local BALL_SIZE, BALL_SPEED = 12, 320
+local score = {0, 0}
 
 local function clamp(v, lo, hi)
     return math.max(lo, math.min(hi, v))
@@ -65,8 +66,10 @@ function love.update(dt)
     end
 
     if ball.x + BALL_SIZE < 0 then 
+        score[2] = score[2] + 1
         resetBall(-1)
     elseif ball.x > W then
+        score[1] = score[1] + 1
         resetBall(1)
     end
 end
@@ -85,5 +88,8 @@ function love.draw()
     love.graphics.rectangle("fill", p1.x, p1.y, PADDLE_W, PADDLE_H)
     love.graphics.rectangle("fill", p2.x, p2.y, PADDLE_W, PADDLE_H)
     love.graphics.rectangle("fill", ball.x, ball.y, BALL_SIZE, BALL_SIZE)
+
+    love.graphics.printf(tostring(score[1]), 0, 20, W / 2 - 40, "right")
+    love.graphics.printf(tostring(score[2]), W / 2 + 40, 20, W / 2 - 40, "left")
 end
  
