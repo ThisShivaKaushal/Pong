@@ -3,6 +3,9 @@ local PADDLE_W, PADDLE_H, PADDLE_SPEED = 12, 80, 380
 local p1, p2, ball, score, winner
 local BALL_RADIUS, BALL_START, BALL_MAX = 12, 320, 700
 local SAMPLE_RATE = 44100
+local PADDLE_PUSH = 0.5
+local MIN_SIDEWAYS = 0.3
+
 
 local WIN_SCORE = 5
 local state = "menu"
@@ -55,7 +58,7 @@ end
 local function newGame(m)
     mode = m
     p1 = { x = 20, y = H / 2 - PADDLE_H / 2}
-    p2 = { x = W - 20 - PADDLE_W, y = H / 2 - PADDLE_H / 2}
+    p2 = { x = W - 20 - PADDLE_W, y = H / 2 - PADDLE_H / 2, vy = 0 }
     score = {0, 0}
     winner = nil
     resetBall(love.math.random(2) == 1 and 1 or -1 )
@@ -66,6 +69,56 @@ end
 local function clamp(v, lo, hi)
     return math.max(lo, math.min(hi, v))
 end
+
+local function setVelocity(vx, vy)
+    local len = math.sqrt(vx * vx + vy * vy)
+    local dx, dy = vx / len, vy / len
+    if math.abs(dx) < MIN_SIDEWAYS then 
+        dx = (dx < 0 and -1 or 1) * MIN_SIDEWAYS
+        dy = (dy < 0 and -1 or 1) * math.sqrt(1 - MIN_SIDEWAYS * MIN_SIDEWAYS)
+    end
+    ball.vx, ball.vy = dx, dy
+    ball.speed = clamp(len, BALL_START, BALL_MAX)
+end
+
+local function collide(p)
+    local cx = clamp(ball.x, p.x, p.x + PADDLE_W)
+    local cy = clamp(ball.y, p.y, p.y + PADDLE_H)
+    local dx, dy = ball.x - cx, ball.y - cy
+    local distSq = dx * dx + dy * dy
+    if distSq >= BALL_RADIUS * BALL_RADIUS then return end
+  
+    local dist = math.sqrt(distSq)
+    local nx, ny
+    if dist == 0 then
+
+        nx, ny = (p.x < W / 2) and 1 or -1, 0
+        ball.x = (nx == 1) and (p.x + PADDLE_W + BALL_RADIUS) or (p.x - BALL_RADIUS)
+    else 
+    nx, ny = dx / dist, dy / dist
+    ball.x = ball.x + nx * (BALL_RADIUS - dist)
+    ball.y = ball.y + ny * (BALL_RADIUS - dist)
+    end
+
+    local rvx = ball.vx * ball.speed
+    local rvy = ball.vy * ball.speed - p.vy
+    local vn = rvx * nx + rvy * ny
+    if vn >= 0 then return end
+
+    if ny == 0 then 
+        local offset = (ball.y - (p.y + PADDLE_H / 2)) / (PADDLE_H / 2)
+        local angle = offset * math.rad(55)
+        local speed = ball.speed * 1.05
+        setVelocity(nx * math.cos(angle) * speed, math.sin(angle) * speed + p.vy * PADDLE_PUSH)
+        else
+        rvx = rvx - 2 * vn * nx
+        rvy = rvy - 2 * vn * ny
+        setVelocity(rvx, rvy + p.vy)
+    end
+    play("paddle", 1 + (ball.speed - BALL_START) / BALL_MAX * 0.4)
+end
+
+
 
 local function hits(p)
     local cx = clamp(ball.x, p.x, p.x + PADDLE_W)
@@ -99,8 +152,11 @@ function love.load()
 end
 
 function love.update(dt)
-    if state ~= "play" then return end
+    if state ~= "play" or dt <= 0 then return end
 
+    dt = math.min(dt, 1 / 30)
+
+    local prev1, prev2 = p1.y, p2.y
     --player 1 
     if love.keyboard.isDown("w") then p1.y = p1.y - PADDLE_SPEED * dt end
     if love.keyboard.isDown("s") then p1.y = p1.y + PADDLE_SPEED * dt end
@@ -121,6 +177,9 @@ function love.update(dt)
 
     p1.y = clamp(p1.y, 0, H - PADDLE_H)
     p2.y = clamp(p2.y, 0, H - PADDLE_H)
+
+    p1.vy = (p1.y - prev1) / dt
+    p2.vy = (p2.y - prev2) / dt
 
 
 
@@ -148,6 +207,9 @@ function love.update(dt)
         bounce(p2, -1)
         play("paddle", 1 + (ball.speed - BALL_START) / BALL_MAX * 0.4)
     end
+
+    collide(p1)
+    collide(p2)
     --score
 
     if ball.x + BALL_RADIUS < 0 then 
