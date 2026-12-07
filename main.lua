@@ -2,10 +2,44 @@ local W, H = 800, 480
 local PADDLE_W, PADDLE_H, PADDLE_SPEED = 12, 80, 380
 local p1, p2, ball, score, winner
 local BALL_RADIUS, BALL_START, BALL_MAX = 12, 320, 700
+local SAMPLE_RATE = 44100
 
 local WIN_SCORE = 5
 local state = "menu"
 local mode = 1
+local sounds = {}
+
+local function makeSound(notes, volume)
+    local total = 0
+    for _, n in ipairs(notes) do total = total + n.dur end
+    local samples = math.floor(total * SAMPLE_RATE)
+    local data = love.sound.newSoundData(samples, SAMPLE_RATE, 16, 1)
+
+    local i = 0
+    for _, n in pairs(notes) do
+        local count = math.floor(n.dur * SAMPLE_RATE)
+        local phase = 0
+        for k = 0, count - 1 do
+            if i >= samples then break end
+            local t = k / count
+            local f = n.freq + ((n.to or n.freq) - n.freq) * t
+            phase = phase + 2 * math.pi * f / SAMPLE_RATE
+            local attack = math.min(1, k / (0.004 * SAMPLE_RATE))
+            local env = attack * (1 - t) ^ 2
+            local s = (math.sin(phase) + 0.25 * math.sin(2 * phase)) * env * volume 
+            data:setSample(i, s)
+            i = i + 1
+        end
+    end
+    return love.audio.newSource(data)
+end
+
+local function play(name, pitch)
+    local s = sounds[name]
+    s:stop()
+    s:setPitch(pitch or 1)
+    s:play()
+end
 
 local function resetBall(dir)
     ball = {
@@ -26,6 +60,7 @@ local function newGame(m)
     winner = nil
     resetBall(love.math.random(2) == 1 and 1 or -1 )
     state = "play"
+    play("start")
 end
 
 local function clamp(v, lo, hi)
@@ -52,6 +87,15 @@ function love.load()
     love.window.setTitle("Pong")
     love.window.setMode(W, H)
     love.graphics.setFont(love.graphics.newFont(28))
+
+    sounds.paddle = makeSound({ { freq = 700, to = 480, dur = 0.09} }, 0.35)
+    sounds.wall = makeSound({ { freq = 300, to = 240, dur = 0.07 } }, 0.25)
+    sounds.start = makeSound({ { freq = 440, to = 660, dur = 0.14 } }, 0.3)
+    sounds.score = makeSound({ { freq = 392, dur = 0.12}, { freq = 523, dur = 0.22 } }, 0.3)
+    sounds.win  = makeSound({
+        { freq = 523, dur = 0.12 }, { freq = 659, dur = 0.12 },
+        { freq = 784, dur = 0.12 }, { freq = 1047, dur = 0.4 },
+    }, 0.3 )
 end
 
 function love.update(dt)
@@ -88,26 +132,32 @@ function love.update(dt)
     if ball.y - BALL_RADIUS < 0 then
         ball.y = BALL_RADIUS
         ball.vy = math.abs(ball.vy)
+        play("wall")
     elseif ball.y + BALL_RADIUS > H then
         ball.y = H - BALL_RADIUS
         ball.vy = -math.abs(ball.vy)
+        play("wall")
     end
 
     if ball.vx < 0 and hits(p1) then 
         ball.x = p1.x + PADDLE_W + BALL_RADIUS
         bounce(p1, 1)
+        play("paddle", 1 + (ball.speed - BALL_START) / BALL_MAX * 0.4)
     elseif ball.vx > 0 and hits(p2) then
         ball.x = p2.x - BALL_RADIUS
         bounce(p2, -1)
+        play("paddle", 1 + (ball.speed - BALL_START) / BALL_MAX * 0.4)
     end
     --score
 
     if ball.x + BALL_RADIUS < 0 then 
         score[2] = score[2] + 1
         resetBall(-1)
+        play("score")
     elseif ball.x - BALL_RADIUS > W then
         score[1] = score[1] + 1
         resetBall(1)
+        play("score")
     end
 
     -- winner checking
@@ -116,6 +166,8 @@ function love.update(dt)
         if score[i] >= WIN_SCORE then
             winner = i
             state = "over"
+            sounds.score:stop()
+            play("win")
         end
     end
 end
